@@ -97,15 +97,14 @@ def _qstar_fn(iso: IsothermParams, C_lin: float = 0.0):
     if iso.model == "Langmuir":
         qm, K = iso.q_max, iso.K_L
         return lambda C: qm * K * C / (1.0 + K * C)
-    if iso.model == "Freundlich":
-        KF, invn = iso.K_F, 1.0 / iso.n_F
-        Cs = max(C_lin, 1e-12)
-        qs = KF * Cs ** invn
-        # Numerical regularisation: for n > 1 the Freundlich slope dq*/dC is infinite at C = 0,
-        # which makes the ODE system singular. Below C_lin the isotherm is replaced by the chord
+    if iso.model in ("Freundlich", "Sips", "Toth"):
+        # Numerical regularisation: for n > 1 (Freundlich/Sips) or t < 1 (Toth) the slope dq*/dC is infinite
+        # at C = 0, which makes the ODE system singular. Below C_lin the isotherm is replaced by the chord
         # q* = q*(C_lin) C / C_lin (a Henry-law segment, continuous at C_lin). C_lin defaults to
         # 1e-3 C0 and is reported in the result info. For C < 0 (round-off) the chord is continued.
-        return lambda C: np.where(C > Cs, KF * np.power(np.maximum(C, Cs), invn), qs * C / Cs)
+        Cs = max(C_lin, 1e-12)
+        qs = float(eq.q_eq(Cs, iso))
+        return lambda C: np.where(C > Cs, eq.q_eq(np.maximum(C, Cs), iso), qs * C / Cs)
     if iso.model == "Linear":
         Kd = iso.K_d
         return lambda C: Kd * C
@@ -206,7 +205,7 @@ def simulate(col: ColumnParams, iso: IsothermParams, kin: KineticParams,
             "method": s.method, "rtol": s.rtol, "atol": s.atol,
             "cell_Peclet": g.u_s_m_s * dz / disp["D_ax"],
             "numerical_diffusion_upwind_m2_s": g.u_s_m_s * dz / 2.0}
-    if iso.model == "Freundlich":
+    if iso.model in ("Freundlich", "Sips", "Toth"):
         info["freundlich_linear_below_mg_L"] = C_lin
     return TransportResult(t_s=t, z_m=z, C=C, q=q, C_out=C[:, -1], C0=C0, M_in_mg=M_in,
                            M_out_mg=Mout, M_liquid_mg=M_liq, M_solid_mg=M_sol,

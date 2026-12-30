@@ -27,13 +27,14 @@ from models import breakthrough as bt
 from models.column_geometry import compute_geometry
 from models.fluid_dynamics import compute_hydraulics, dispersion
 from reports import report_generator as rg
+import guided
 from simulations import model_comparison as mc
 from simulations import parameter_estimation as pe
 from simulations import sensitivity_analysis as sa
 from simulations import simulation_engine as se
 from visualization import animation, breakthrough_plots as bplots, column_diagram, concentration_profiles as cprof
 from visualization import dashboards as dash
-from visualization.theme import NAVY, ORANGE, SERIES, TEAL, style
+from visualization.theme import APP_CSS, NAVY, ORANGE, SERIES, TEAL, style
 
 ROOT = Path(__file__).parent
 try:  # optional: read ANTHROPIC_API_KEY etc. from a local .env file
@@ -58,21 +59,7 @@ def _ai_enabled() -> bool:
 
 AI_ENABLED = _ai_enabled()
 
-st.markdown(f"""
-<style>
-.block-container {{padding-top: 1.6rem; max-width: 1400px;}}
-h1, h2, h3 {{color: {NAVY};}}
-[data-testid="stSidebar"] {{background: #F4F6F8;}}
-.acac-banner {{background: linear-gradient(90deg, {NAVY} 0%, {TEAL} 100%); color: white; padding: 14px 20px;
-  border-radius: 8px; margin-bottom: 12px;}}
-.acac-banner h1 {{color: white; margin: 0; font-size: 1.7rem;}}
-.acac-banner p {{margin: 0; opacity: 0.9;}}
-.tag {{display:inline-block; padding:1px 8px; border-radius:10px; font-size:0.75rem; margin-right:4px;}}
-.tag-assumed {{background:#FDECDC; color:#8A4B12;}} .tag-calculated {{background:#DCEFF0; color:#0B5E60;}}
-.tag-fitted {{background:#E6E0F3; color:#4B3A7A;}} .tag-measured {{background:#DDEBDD; color:#245C24;}}
-.tag-user {{background:#E8EDF5; color:{NAVY};}}
-[data-testid="stMetricValue"] {{font-size: 1.35rem; color: {NAVY};}}
-</style>""", unsafe_allow_html=True)
+st.markdown(APP_CSS, unsafe_allow_html=True)
 
 
 # ============================================================ state
@@ -194,12 +181,14 @@ def plot(fig, key=None):
 
 
 # ============================================================ sidebar
+GUIDED, EXPERT = "🧭 Guided tour", "🔬 Expert lab"
+S.setdefault("experience", GUIDED)
 st.sidebar.markdown(f"<h2 style='color:{NAVY};margin-bottom:0'>ACAC-SIM</h2>"
                     "<small>Activated Carbon Adsorption Column<br>Simulation · Modelling · Analysis</small>",
                     unsafe_allow_html=True)
-S.mode = st.sidebar.radio("Mode", ["Educational", "Research"], index=["Educational", "Research"].index(S.mode),
-                          horizontal=True, help="Educational: simplified inputs and explanations. "
-                                                "Research: full configuration, solver controls, fitting, diagnostics.")
+st.sidebar.radio("Experience", [GUIDED, EXPERT], key="experience",
+                 help="Guided tour: plain-language steps for everyone. Expert lab: every setting and analysis.")
+IS_GUIDED = S.experience == GUIDED
 _ALL_PAGES = [("Dashboard", "📊"), ("Column Design", "📐"), ("Adsorption Models", "🧲"),
               ("Simulation Laboratory", "🧪"), ("Breakthrough Analysis", "📈"), ("Concentration Profiles", "📉"),
               ("Sensitivity Analysis", "🎛️"), ("Experimental Data", "🔬"), ("Model Comparison", "⚖️"),
@@ -208,12 +197,20 @@ if not AI_ENABLED:
     _ALL_PAGES = [x for x in _ALL_PAGES if x[0] != "AI Research Assistant"]
 PAGES = [n for n, _ in _ALL_PAGES]
 ICONS = [i for _, i in _ALL_PAGES]
-page = st.sidebar.radio("Navigation", PAGES, format_func=lambda p: f"{ICONS[PAGES.index(p)]}  {p}",
-                        key="nav")
+if not IS_GUIDED:
+    S.mode = st.sidebar.radio("Mode", ["Educational", "Research"],
+                              index=["Educational", "Research"].index(S.mode), horizontal=True,
+                              help="Educational: simplified inputs and explanations. "
+                                   "Research: full configuration, solver controls, fitting, diagnostics.")
+    page = st.sidebar.radio("Navigation", PAGES, format_func=lambda p: f"{ICONS[PAGES.index(p)]}  {p}",
+                            key="nav")
+else:
+    page = None
 st.sidebar.divider()
-st.sidebar.caption(f"**Isotherm:** {S.iso.model} ({S.iso.source}) · **k_LDF:** {S.kin.k_LDF:.3g} 1/s "
-                   f"({S.kin.source})")
-st.sidebar.caption(f"**Criterion:** C/C₀ = {S.threshold:.2f}")
+if not IS_GUIDED:
+    st.sidebar.caption(f"**Isotherm:** {S.iso.model} ({S.iso.source}) · **k_LDF:** {S.kin.k_LDF:.3g} 1/s "
+                       f"({S.kin.source})")
+    st.sidebar.caption(f"**Criterion:** C/C₀ = {S.threshold:.2f}")
 with st.sidebar.expander("Save / load parameter set"):
     st.download_button("Download current parameters (JSON)",
                        to_json(S.col, S.iso, S.kin, S.settings, S.bparams).encode(), "acac_parameters.json",
@@ -244,8 +241,9 @@ with st.sidebar.expander("Save / load parameter set"):
             st.rerun()
 st.sidebar.caption("All default values are hypothetical and for illustration only.")
 
-st.markdown("<div class='acac-banner'><h1>ACAC-SIM</h1><p>Interactive Modelling and Simulation of "
-            "Activated Carbon Adsorption Columns</p></div>", unsafe_allow_html=True)
+if not IS_GUIDED:
+    st.markdown("<div class='acac-banner'><h1>ACAC-SIM · Expert lab</h1><p>Interactive Modelling and Simulation "
+                "of Activated Carbon Adsorption Columns</p></div>", unsafe_allow_html=True)
 
 
 # ============================================================ pages
@@ -392,7 +390,7 @@ def page_adsorption_models():
     with tab1:
         a, b = st.columns([1, 2])
         with a:
-            models = ["Langmuir", "Freundlich", "Linear"]
+            models = eq.ISOTHERM_MODELS
             new = st.selectbox("Isotherm used by the column model", models, index=models.index(iso.model),
                                key=wkey("isomodel"))
             if new != iso.model:
@@ -405,14 +403,18 @@ def page_adsorption_models():
             num("n [–]", iso, "n_F", min_value=0.05, step=0.1, key_prefix="iso_")
             st.markdown("**Linear**")
             num("K_d [L/g]", iso, "K_d", min_value=1e-9, step=0.1, key_prefix="iso_")
+            st.markdown("**Sips** (uses q_max above)")
+            num("K_S [L/mg]", iso, "K_S", min_value=1e-9, step=0.01, fmt="%.4f", key_prefix="iso_")
+            num("n (Sips) [–]", iso, "n_S", min_value=0.2, max_value=10.0, step=0.1, key_prefix="iso_")
+            st.markdown("**Toth** (uses q_max above)")
+            num("b [(mg/L)^t]", iso, "b_T", min_value=1e-9, step=1.0, key_prefix="iso_")
+            num("t (Toth) [–]", iso, "t_T", min_value=0.1, max_value=1.0, step=0.05, key_prefix="iso_")
             st.markdown(f"Source: {tag(iso.source)}", unsafe_allow_html=True)
         with b:
             show_issues(validate_isotherm(iso))
-            compare = st.checkbox("Compare Langmuir and Freundlich", value=True, key="iso_compare")
+            compare = st.checkbox("Compare all isotherm models", value=True, key="iso_compare")
             lst = [(f"{m}" + (" (selected)" if m == iso.model else ""), replace(iso, model=m))
-                   for m in (["Langmuir", "Freundlich"] if compare else [iso.model])]
-            if compare and iso.model == "Linear":
-                lst.append(("Linear (selected)", iso))
+                   for m in (eq.ISOTHERM_MODELS if compare else [iso.model]) if m != "Linear" or m == iso.model]
             data = S.get("iso_data")
             fig = dash.isotherm_figure(lst, max(S.col.C0_mg_L * 2, 1.0),
                                        data=(data["Ce"], data["qe"]) if data is not None else None,
@@ -445,7 +447,7 @@ def page_adsorption_models():
             c1, c2, c3 = st.columns(3)
             ce = c1.selectbox("C_e column", df.columns, index=0)
             qe = c2.selectbox("q_e column", df.columns, index=min(1, len(df.columns) - 1))
-            fm = c3.selectbox("Model to fit", ["Langmuir", "Freundlich", "Linear"])
+            fm = c3.selectbox("Model to fit", eq.ISOTHERM_MODELS)
             d = df[[ce, qe]].apply(pd.to_numeric, errors="coerce")
             bad = d.isna().any(axis=1) | (d < 0).any(axis=1)
             if bad.any():
@@ -834,7 +836,7 @@ def page_sensitivity():
                 st.dataframe(S.tol.style.format(precision=4, na_rep="—"), hide_index=True)
         st.markdown("**Uncertainty propagation (Monte Carlo)**")
         cols = st.columns(5)
-        cap = {"Langmuir": "q_max", "Freundlich": "K_F", "Linear": "K_d"}[S.iso.model]
+        cap = eq.CAPACITY_PARAM[S.iso.model]
         sds = {"k_LDF": cols[0].number_input("SD k_LDF [%]", 0.0, 100.0, 20.0, key="mc1") / 100,
                cap: cols[1].number_input(f"SD {cap} [%]", 0.0, 100.0, 10.0, key="mc2") / 100,
                "porosity": cols[2].number_input("SD ε [%]", 0.0, 50.0, 5.0, key="mc3") / 100,
@@ -1208,7 +1210,14 @@ DISPATCH = {"Dashboard": page_dashboard, "Column Design": page_column_design,
             "Sensitivity Analysis": page_sensitivity, "Experimental Data": page_experimental,
             "Model Comparison": page_model_comparison, "AI Research Assistant": page_ai,
             "Report Generator": page_report, "User Guide": page_guide}
-DISPATCH[page]()
-st.markdown("<hr><small>ACAC-SIM · results depend on the stated assumptions and parameters; illustrative values are "
-            "not measurements. Simulated removal of one contaminant does not establish drinking-water safety or "
-            "regulatory compliance.</small>", unsafe_allow_html=True)
+def _to_expert():
+    S["experience"] = EXPERT
+
+
+if IS_GUIDED:
+    guided.render(S, _to_expert)
+else:
+    DISPATCH[page]()
+    st.markdown("<hr><small>ACAC-SIM · results depend on the stated assumptions and parameters; illustrative "
+                "values are not measurements. Simulated removal of one contaminant does not establish "
+                "drinking-water safety or regulatory compliance.</small>", unsafe_allow_html=True)

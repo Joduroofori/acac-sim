@@ -51,6 +51,8 @@ class IsothermParams:
     Langmuir:   q* = q_max K_L C / (1 + K_L C)      q_max [mg/g], K_L [L/mg]
     Freundlich: q* = K_F C^(1/n)                     K_F [(mg/g)(L/mg)^(1/n)], n [-]
     Linear:     q* = K_d C                           K_d [L/g]
+    Sips:       q* = q_max (K_S C)^(1/n_S) / (1 + (K_S C)^(1/n_S))     K_S [L/mg], n_S [-]
+    Toth:       q* = q_max C / (b_T + C^t_T)^(1/t_T)                   b_T [(mg/L)^t_T], t_T [-]
     """
     model: str = "Langmuir"
     q_max: float = 100.0
@@ -58,6 +60,10 @@ class IsothermParams:
     K_F: float = 20.0
     n_F: float = 2.5
     K_d: float = 1.5
+    K_S: float = 0.05      # Sips affinity [L/mg]
+    n_S: float = 1.5       # Sips heterogeneity exponent [-]
+    b_T: float = 10.0      # Toth constant [(mg/L)^t_T]
+    t_T: float = 0.7       # Toth heterogeneity exponent [-]
     source: Source = "assumed"
 
 

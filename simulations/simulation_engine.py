@@ -29,7 +29,7 @@ from scipy.integrate import cumulative_trapezoid
 from core import units
 from core.parameters import (BreakthroughModelParams, ColumnParams, IsothermParams,
                              KineticParams, TransportSettings)
-from core.validation import (raise_on_errors, validate_column, validate_isotherm,
+from core.validation import (ValidationError, raise_on_errors, validate_column, validate_isotherm,
                              validate_kinetics, validate_transport)
 from models import adsorption_equilibrium as eq
 from models import breakthrough as bt
@@ -64,15 +64,53 @@ class Performance:
     final: dict = field(default_factory=dict)
 
 
-def run_transport(col, iso, kin, s: TransportSettings) -> TransportResult:
+def _acceptable(res: TransportResult) -> bool:
+    return (res.success and bool(np.all(np.isfinite(res.C))) and res.mass_balance_rel_error < 1e-3
+            and res.min_C >= -1e-3 * res.C0)
+
+
+def run_transport(col, iso, kin, s: TransportSettings, robust: bool = True) -> TransportResult:
+    """Solve the column model. With ``robust=True`` (default) a failed or inaccurate solve is retried
+    automatically with a ladder of alternative stiff solvers, tolerances and finer grids; the chosen
+    attempt and every earlier one are recorded in ``res.info['attempts']``. A solve that is already
+    acceptable on the first attempt is returned unchanged."""
     raise_on_errors(validate_column(col) + validate_isotherm(iso) + validate_kinetics(kin)
                     + validate_transport(s))
     if s.auto_horizon:
         t_end_h = units.s_to_h(s.horizon_factor * stoichiometric_time_s(col, iso))
         s = TransportSettings(**{**s.__dict__, "t_end_h": max(t_end_h, 0.05)})
-    res = simulate(col, iso, kin, s)
-    res.info["t_end_h"] = s.t_end_h
-    return res
+    ladder = [(s.method, s.n_cells, s.rtol)]
+    if robust:
+        n2 = min(int(s.n_cells * 2), 300)
+        ladder += [("Radau", s.n_cells, s.rtol), ("LSODA", s.n_cells, max(s.rtol, 1e-5)),
+                   ("BDF", n2, s.rtol), ("Radau", n2, max(s.rtol, 1e-5))]
+    attempts, best, last_err = [], None, None
+    for method, n, rtol in ladder:
+        s_try = TransportSettings(**{**s.__dict__, "method": method, "n_cells": n, "rtol": rtol})
+        try:
+            res = simulate(col, iso, kin, s_try)
+        except ValidationError:
+            raise
+        except Exception as e:                      # solver crashed: record and try the next rung
+            last_err = e
+            attempts.append({"method": method, "cells": n, "rtol": rtol, "outcome": f"error: {e}"})
+            continue
+        ok = _acceptable(res)
+        attempts.append({"method": method, "cells": n, "rtol": rtol,
+                         "outcome": "accepted" if ok else "not accurate enough",
+                         "mass_balance_error": res.mass_balance_rel_error})
+        if best is None or (res.success and res.mass_balance_rel_error < best.mass_balance_rel_error):
+            best = res
+        if ok:
+            best = res
+            break
+    if best is None:
+        raise RuntimeError(f"The solver could not complete this case ({last_err}). "
+                           "Try gentler inputs (longer bed, lower flow) or fewer cells.")
+    best.info["t_end_h"] = s.t_end_h
+    best.info["attempts"] = attempts
+    best.info["recovered"] = len(attempts) > 1 and _acceptable(best)
+    return best
 
 
 def time_series(res: TransportResult, col: ColumnParams):
@@ -173,3 +211,59 @@ def numerical_diagnostics(res: TransportResult) -> list[tuple[str, str, str]]:
     if not res.success:
         out.append(("Advice", "INFO", "Try BDF/Radau, loosen rtol, or reduce the number of cells."))
     return out
+
+
+def trust_assessment(res: TransportResult, iso: IsothermParams | None = None, sources: list[str] | None = None):
+    """Plain-English reliability report. Returns dict(level, headline, items) where level is
+    'good' | 'caution' | 'poor' for the NUMERICS and items is a list of (level, text) pairs.
+    ``sources`` (optional) are the classifications of the inputs ('assumed', 'measured', ...)."""
+    items = []
+    level = "good"
+
+    def lower(to):
+        nonlocal level
+        order = {"good": 0, "caution": 1, "poor": 2}
+        if order[to] > order[level]:
+            level = to
+
+    if not res.success:
+        items.append(("bad", "The numerical solver did not finish cleanly, so these results may be wrong."))
+        lower("poor")
+    else:
+        items.append(("good", "The numerical solver finished without problems."))
+    if res.info.get("recovered"):
+        a = res.info["attempts"]
+        items.append(("info", f"The first solver attempt was not accurate enough, so the app automatically "
+                              f"switched strategy ({len(a)} attempts) and the final answer passed its checks."))
+    mb = res.mass_balance_rel_error
+    if mb < 1e-4:
+        items.append(("good", f"No contaminant is lost or created by the maths (book-keeping error {mb:.1e})."))
+    elif mb < 1e-2:
+        items.append(("warn", f"Small book-keeping error in the contaminant balance ({mb:.1e}). "
+                              "Results are usable but not perfect."))
+        lower("caution")
+    else:
+        items.append(("bad", f"Large book-keeping error in the contaminant balance ({mb:.1e}). "
+                             "Do not rely on these numbers."))
+        lower("poor")
+    if res.min_C < -1e-4 * res.C0:
+        items.append(("warn", "The solver produced tiny negative concentrations (physically impossible). "
+                              "Effects are small but a finer grid would be cleaner."))
+        lower("caution")
+    if res.info.get("cell_Peclet", 0) > 2:
+        items.append(("warn", "The simulation grid is coarse relative to how sharp the front is. "
+                              "Using more grid cells in Expert mode would sharpen the answer."))
+        lower("caution")
+    if res.C_out[-1] / res.C0 < 0.9:
+        items.append(("info", "The simulated period ends before the filter is completely used up, which "
+                              "does not affect the 'clean water' time."))
+    if sources is not None:
+        n_ass = sum(1 for x in sources if x in (None, "assumed"))
+        if n_ass:
+            items.append(("info", "Some inputs are illustrative assumptions rather than measurements. The "
+                                  "behaviour is realistic, but exact times should not be used for real decisions "
+                                  "until the key numbers (how strongly carbon holds the contaminant, and how "
+                                  "fast) are measured."))
+    headline = {"good": "High confidence in the calculation", "caution": "Use with some caution",
+                "poor": "Low confidence: check inputs"}[level]
+    return {"level": level, "headline": headline, "items": items}

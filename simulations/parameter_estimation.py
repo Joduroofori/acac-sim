@@ -12,6 +12,7 @@ import pandas as pd
 from scipy.optimize import curve_fit, least_squares
 
 from core.parameters import ColumnParams, IsothermParams, KineticParams, TransportSettings
+from models import adsorption_equilibrium as eq_models
 from models import breakthrough as bt
 from models.column_geometry import compute_geometry
 from models.transport_pde import simulate
@@ -171,7 +172,7 @@ def fit_transport_model(t_min, y, col: ColumnParams, iso: IsothermParams, kin: K
     nonlinear least squares on log-parameters. Each residual evaluation solves the PDE."""
     t_s = np.asarray(t_min, float) * 60
     y = np.asarray(y, float)
-    cap_name = {"Langmuir": "q_max", "Freundlich": "K_F", "Linear": "K_d"}[iso.model]
+    cap_name = eq_models.CAPACITY_PARAM[iso.model]
     s2 = replace(s, n_cells=n_cells, auto_horizon=False, t_end_h=float(t_s.max() / 3600) * 1.0001,
                  rtol=1e-5, atol=1e-8)
     t_eval = np.unique(np.concatenate([[0.0], t_s]))

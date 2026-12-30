@@ -83,6 +83,20 @@ def validate_isotherm(p: IsothermParams) -> list[Issue]:
                              "breakthrough fronts will spread (dispersive front)."))
     elif p.model == "Linear":
         if p.K_d <= 0: iss.append(Issue("error", "K_d", "must be positive."))
+    elif p.model == "Sips":
+        if p.q_max <= 0: iss.append(Issue("error", "q_max", "must be positive."))
+        if p.K_S <= 0: iss.append(Issue("error", "K_S", "must be positive."))
+        if not (0.2 <= p.n_S <= 10): iss.append(Issue("error", "n (Sips)", "must lie between 0.2 and 10."))
+        if p.q_max > 2000:
+            iss.append(Issue("warning", "q_max", "exceeds 2000 mg/g, which is nonphysical for most "
+                             "activated carbons."))
+    elif p.model == "Toth":
+        if p.q_max <= 0: iss.append(Issue("error", "q_max", "must be positive."))
+        if p.b_T <= 0: iss.append(Issue("error", "b", "must be positive."))
+        if not (0.1 <= p.t_T <= 1.0): iss.append(Issue("error", "t (Toth)", "must lie between 0.1 and 1."))
+        if p.q_max > 2000:
+            iss.append(Issue("warning", "q_max", "exceeds 2000 mg/g, which is nonphysical for most "
+                             "activated carbons."))
     else:
         iss.append(Issue("error", "Isotherm", f"unknown model {p.model}"))
     return iss

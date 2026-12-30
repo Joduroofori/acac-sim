@@ -13,6 +13,11 @@ Freundlich q* = K_F C^(1/n)
     obtained with different units of C are not comparable.
 Linear     q* = K_d C
     Henry's-law region (low concentration); K_d in L/g.
+Sips       q* = q_max (K_S C)^(1/n) / (1 + (K_S C)^(1/n))
+    Langmuir-Freundlich hybrid: Freundlich-like at low C, saturates at q_max at high C (n = 1 gives
+    Langmuir). Suited to heterogeneous carbons that still show a capacity limit.
+Toth       q* = q_max C / (b + C^t)^(1/t)
+    Asymmetric heterogeneous-surface model; correct Henry/saturation limits for t < 1.
 
 No parameter set here represents a real contaminant/carbon pair. Real values
 must come from measured isotherms or a traceable literature source.
@@ -57,6 +62,29 @@ MODEL_INFO = {
 }
 
 
+MODEL_INFO["Sips"] = {
+    "equation": r"q^* = \dfrac{q_{\max} (K_S C)^{1/n}}{1 + (K_S C)^{1/n}}",
+    "physical": "Combines Langmuir saturation with Freundlich-type surface heterogeneity. n > 1 means a "
+                "more heterogeneous surface; n = 1 reduces exactly to Langmuir.",
+    "assumptions": "Empirical; monolayer-like saturation on a heterogeneous surface.",
+    "parameters": "q_max [mg/g], K_S [L/mg], n [-]",
+    "applicability": "Wide concentration ranges where Freundlich over-predicts at high C.",
+    "limitations": "Three fitted parameters need good data over a wide range; parameters are correlated.",
+}
+MODEL_INFO["Toth"] = {
+    "equation": r"q^* = \dfrac{q_{\max} C}{(b + C^{t})^{1/t}}",
+    "physical": "Asymmetric quasi-Gaussian site-energy distribution; t < 1 indicates heterogeneity, "
+                "t = 1 gives Langmuir with K_L = 1/b.",
+    "assumptions": "Empirical; finite saturation capacity.",
+    "parameters": "q_max [mg/g], b [(mg/L)^t], t [-]",
+    "applicability": "Heterogeneous carbons at low and high loadings.",
+    "limitations": "Three correlated parameters; b has concentration-dependent units.",
+}
+ISOTHERM_MODELS = ["Langmuir", "Freundlich", "Linear", "Sips", "Toth"]
+# which parameter is "the capacity" of each model (for reports and sensitivity studies)
+CAPACITY_PARAM = {"Langmuir": "q_max", "Freundlich": "K_F", "Linear": "K_d", "Sips": "q_max", "Toth": "q_max"}
+
+
 def langmuir(C, q_max, K_L):
     C = np.asarray(C, dtype=float)
     return q_max * K_L * C / (1.0 + K_L * C)
@@ -71,6 +99,17 @@ def linear(C, K_d):
     return K_d * np.asarray(C, dtype=float)
 
 
+def sips(C, q_max, K_S, n):
+    C = np.maximum(np.asarray(C, dtype=float), 0.0)
+    x = np.power(K_S * C, 1.0 / n)
+    return q_max * x / (1.0 + x)
+
+
+def toth(C, q_max, b, t):
+    C = np.maximum(np.asarray(C, dtype=float), 0.0)
+    return q_max * C / np.power(b + np.power(C, t), 1.0 / t)
+
+
 def q_eq(C, p: IsothermParams):
     """Equilibrium loading for the selected model [mg/g]."""
     if p.model == "Langmuir":
@@ -79,6 +118,10 @@ def q_eq(C, p: IsothermParams):
         return freundlich(C, p.K_F, p.n_F)
     if p.model == "Linear":
         return linear(C, p.K_d)
+    if p.model == "Sips":
+        return sips(C, p.q_max, p.K_S, p.n_S)
+    if p.model == "Toth":
+        return toth(C, p.q_max, p.b_T, p.t_T)
     raise ValueError(f"Unknown isotherm {p.model}")
 
 
@@ -90,6 +133,13 @@ def dq_dC(C, p: IsothermParams):
     if p.model == "Freundlich":
         Cs = np.maximum(C, 1e-12)
         return p.K_F / p.n_F * Cs ** (1.0 / p.n_F - 1.0)
+    if p.model == "Sips":
+        Cs = np.maximum(C, 1e-12)
+        x = np.power(p.K_S * Cs, 1.0 / p.n_S)
+        return p.q_max / (1.0 + x) ** 2 * x / (p.n_S * Cs)
+    if p.model == "Toth":
+        Cs = np.maximum(C, 0.0)
+        return p.q_max * p.b_T * np.power(p.b_T + np.power(Cs, p.t_T), -1.0 - 1.0 / p.t_T)
     return np.full_like(C, p.K_d)
 
 
@@ -111,9 +161,34 @@ def fit_isotherm(C, q, model: str):
         f, p0, bounds, names = freundlich, [max(q.min(), 1e-3), 2.0], ([1e-9, 0.1], [1e5, 20]), ["K_F", "n_F"]
     elif model == "Linear":
         f, p0, bounds, names = linear, [np.sum(q * C) / np.sum(C * C)], ([0], [1e5]), ["K_d"]
+    elif model == "Sips":
+        f, names = sips, ["q_max", "K_S", "n_S"]
+        p0 = [q.max() * 1.3, 1.0 / max(np.median(C), 1e-6), 1.5]
+        bounds = ([1e-9, 1e-9, 0.2], [1e5, 1e4, 10.0])
+    elif model == "Toth":
+        f, names = toth, ["q_max", "b_T", "t_T"]
+        p0 = [q.max() * 1.3, max(np.median(C), 1e-6), 0.7]
+        bounds = ([1e-9, 1e-9, 0.1], [1e5, 1e6, 1.0])
     else:
         raise ValueError(model)
-    popt, pcov = curve_fit(f, C, q, p0=p0, bounds=bounds, maxfev=20000)
+    if model in ("Sips", "Toth"):
+        # three correlated parameters: try several starting points and keep the best fit
+        best = None
+        for scale in (1.0, 0.3, 3.0):
+            start = list(p0)
+            start[1] = start[1] * scale
+            try:
+                cand = curve_fit(f, C, q, p0=start, bounds=bounds, maxfev=40000)
+            except Exception:
+                continue
+            sse = float(np.sum((q - f(C, *cand[0])) ** 2))
+            if best is None or sse < best[0]:
+                best = (sse, cand)
+        if best is None:
+            raise RuntimeError(f"{model} fit did not converge; try another model or more data.")
+        popt, pcov = best[1]
+    else:
+        popt, pcov = curve_fit(f, C, q, p0=p0, bounds=bounds, maxfev=20000)
     pred = f(C, *popt)
     resid = q - pred
     ss_res = float(np.sum(resid**2))

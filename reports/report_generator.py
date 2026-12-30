@@ -47,7 +47,7 @@ def build_blocks(meta, col, iso, kin, settings, geom, hyd, res, perf, ts, sens=N
     T = lambda hdr, rows, cap: B.append(("table", hdr, rows, cap))
     F = lambda png, cap: B.append(("figure", png, cap))
     used_refs = ["danckwerts", "chung_wen" if "Chung" in res.info["dispersion_method"] else None, "ergun",
-                 "kell", {"Langmuir": "langmuir", "Freundlich": "freundlich", "Linear": None}[iso.model],
+                 "kell", {"Langmuir": "langmuir", "Freundlich": "freundlich"}.get(iso.model),
                  "van_leer" if settings.scheme.startswith("TVD") else None]
     fig_no = [0]
     tab_no = [0]
@@ -126,6 +126,14 @@ def build_blocks(meta, col, iso, kin, settings, geom, hyd, res, perf, ts, sens=N
     elif iso.model == "Freundlich":
         rows += [("Freundlich constant", "K_F", iso.K_F, "(mg/g)(L/mg)^(1/n)", iso.source),
                  ("Freundlich exponent", "n", iso.n_F, "–", iso.source)]
+    elif iso.model == "Sips":
+        rows += [("Sips capacity", "q_max", iso.q_max, "mg/g", iso.source),
+                 ("Sips affinity", "K_S", iso.K_S, "L/mg", iso.source),
+                 ("Sips exponent", "n", iso.n_S, "–", iso.source)]
+    elif iso.model == "Toth":
+        rows += [("Toth capacity", "q_max", iso.q_max, "mg/g", iso.source),
+                 ("Toth constant", "b", iso.b_T, "(mg/L)^t", iso.source),
+                 ("Toth exponent", "t", iso.t_T, "–", iso.source)]
     else:
         rows += [("Distribution coefficient", "K_d", iso.K_d, "L/g", iso.source)]
     T(["Parameter", "Symbol", "Value", "Unit", "Classification"],

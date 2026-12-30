@@ -101,3 +101,12 @@ credit, so add authentication first. For other hosts (Azure App Service, a VM, D
 * `documentation/TECHNICAL_MANUAL.md` – architecture and numerical methods
 * `documentation/EQUATION_REFERENCE.md` – every implemented equation, with units and references
 * `documentation/VALIDATION_REPORT.md` – verification results produced by executing the code
+
+## Version 2 highlights
+
+- **Guided tour** (default): six plain-language steps (Learn, Describe, Results, What if?, Design, Share) with real-unit inputs, presets, animations and a trust check. No chemistry background needed.
+- **Expert lab**: the full set of pages, switchable from the sidebar.
+- **More models**: Sips and Toth isotherms (plus Langmuir, Freundlich, Linear), with fitting.
+- **Robust solver**: automatic retries with alternative integrators, tolerances and grids; the result reports how it was obtained.
+- **Design optimiser**: minimum bed height or maximum flow for a target clean-water time, and a cost curve with a sweet spot (cost inputs are illustrative).
+- Not included yet: multi-component (competitive) adsorption.
