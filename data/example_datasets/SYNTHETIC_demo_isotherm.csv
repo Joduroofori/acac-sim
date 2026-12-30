@@ -1,0 +1,12 @@
+# SYNTHETIC DATA - Langmuir q_max=100 mg/g, K_L=0.1 L/mg with 3 % noise (not experimental)
+Ce_mg_L,qe_mg_g
+1.0,9.15
+2.5,20.82
+5.0,34.17
+10.0,50.54
+20.0,69.59
+35.0,75.0
+50.0,81.73
+75.0,85.78
+100.0,89.85
+150.0,89.88

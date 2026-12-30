@@ -1,0 +1,67 @@
+{
+  "ColumnParams": {
+    "diameter_cm": 2.5,
+    "bed_height_cm": 25,
+    "flow_mL_min": 40,
+    "C0_mg_L": 50.0,
+    "bulk_density_g_cm3": 0.4,
+    "particle_density_g_cm3": 0.67,
+    "porosity": 0.4,
+    "particle_diameter_mm": 1.0,
+    "sphericity": 0.8,
+    "temperature_C": 25.0,
+    "flow_direction": "Downward",
+    "contaminant_name": "Generic contaminant (hypothetical)",
+    "sources": {
+      "diameter_cm": "assumed",
+      "bed_height_cm": "assumed",
+      "flow_mL_min": "assumed",
+      "C0_mg_L": "assumed",
+      "bulk_density_g_cm3": "assumed",
+      "particle_density_g_cm3": "assumed",
+      "porosity": "assumed",
+      "particle_diameter_mm": "assumed",
+      "sphericity": "assumed",
+      "temperature_C": "assumed"
+    }
+  },
+  "IsothermParams": {
+    "model": "Langmuir",
+    "q_max": 100.0,
+    "K_L": 0.1,
+    "K_F": 20.0,
+    "n_F": 2.5,
+    "K_d": 1.5,
+    "source": "assumed"
+  },
+  "KineticParams": {
+    "k_LDF": 0.0005,
+    "source": "assumed"
+  },
+  "TransportSettings": {
+    "dispersion_mode": "Chung-Wen correlation",
+    "peclet_bed": 50.0,
+    "D_L_m2_s": 1e-06,
+    "n_cells": 60,
+    "scheme": "TVD (van Leer)",
+    "method": "BDF",
+    "rtol": 1e-06,
+    "atol": 1e-09,
+    "t_end_h": 60.0,
+    "auto_horizon": true,
+    "horizon_factor": 1.6,
+    "n_output": 401,
+    "initial_loading_fraction": 0.0,
+    "initial_C_mg_L": 0.0
+  },
+  "BreakthroughModelParams": {
+    "k_YN_per_min": 0.01,
+    "tau_YN_min": 2045.307717180855,
+    "k_Th_mL_mg_min": 0.2,
+    "q0_Th_mg_g": 83.33333333333333,
+    "k_AB_L_mg_min": 0.0002,
+    "N0_AB_mg_L": 33333.33333333333,
+    "AB_validity_limit": 0.15,
+    "source": "assumed"
+  }
+}
